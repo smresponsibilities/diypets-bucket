@@ -53,10 +53,12 @@ jobs:
           foreach ($exe in @("diypets.exe", "diypets-settings.exe", "diypets-creator.exe")) {
             if (!(Test-Path (Join-Path $app $exe))) { throw "Missing $exe" }
           }
-          & (Join-Path $app "diypets.exe") --check-builtins
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          & (Join-Path $app "diypets-settings.exe") --check-builtins
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          foreach ($exe in @("diypets.exe", "diypets-settings.exe")) {
+            $process = Start-Process -FilePath (Join-Path $app $exe) -ArgumentList "--check-builtins" -PassThru -NoNewWindow
+            if (!$process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw "Timed out: $exe" }
+            if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
+            Write-Host "$exe smoke test completed with exit 0"
+          }
           & $scoop uninstall diypets
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           if (Test-Path (Join-Path $app "diypets.exe")) { throw "Uninstall failed" }
