@@ -59,9 +59,23 @@ jobs:
             if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
             Write-Host "$exe smoke test completed with exit 0"
           }
-          & $scoop uninstall diypets
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          if (Test-Path (Join-Path $app "diypets.exe")) { throw "Uninstall failed" }
+          $version = (Get-Content candidate/diypets.json -Raw | ConvertFrom-Json).version
+          $installed = Join-Path $env:SCOOP "apps/diypets/$version"
+          $evidence = Join-Path $env:RUNNER_TEMP "scoop-desktop"
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          try {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $installed -OutputDir $evidence
+            if ($LASTEXITCODE -ne 0) { throw "Installed Scoop GUI verification failed: $LASTEXITCODE" }
+          } finally {
+            & $scoop uninstall diypets
+            if ($LASTEXITCODE -ne 0 -or (Test-Path (Join-Path $app "diypets.exe"))) { throw "Uninstall failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoop-installed-desktop
+          path: ${{ runner.temp }}/scoop-desktop
+          if-no-files-found: warn
       - uses: actions/upload-artifact@v4
         with:
           name: verified-scoop-manifest
