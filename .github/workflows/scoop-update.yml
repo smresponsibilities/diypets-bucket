@@ -39,8 +39,12 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $env:SCOOP = Join-Path $env:RUNNER_TEMP "scoop-test"
+          $installer = Join-Path $env:RUNNER_TEMP "scoop-install.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ScoopInstaller/Install/e983215f03f87e63e341337fe106fb5fc9c35bd1/install.ps1" -OutFile $installer
+          & $installer -ScoopDir $env:SCOOP -RunAsAdmin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $root = Join-Path $env:SCOOP "apps/scoop/current"
-          git clone --depth 1 https://github.com/ScoopInstaller/Scoop.git $root
+          git -C $root rev-parse HEAD
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $scoop = Join-Path $root "bin/scoop.ps1"
           & $scoop install (Resolve-Path candidate/diypets.json).Path
