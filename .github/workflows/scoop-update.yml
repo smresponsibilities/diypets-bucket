@@ -1,0 +1,129 @@
+name: Verify Scoop distribution
+on:
+  pull_request:
+  repository_dispatch:
+    types: [diypets-stable-release]
+  schedule:
+    - cron: '53 4 * * *'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable release version (empty for latest)
+        type: string
+      promote:
+        description: Propose a tested manifest update
+        type: boolean
+        default: false
+permissions:
+  contents: read
+concurrency:
+  group: scoop-${{ github.event_name == 'pull_request' && github.ref || 'stable' }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Generate and verify candidate
+        shell: pwsh
+        env:
+          VERSION: ${{ github.event_name == 'repository_dispatch' && github.event.client_payload.version || inputs.version }}
+        run: |
+          python scripts/prepare_scoop.py --version "$env:VERSION"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Install through Scoop and verify actual package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:SCOOP = Join-Path $env:RUNNER_TEMP "scoop-test"
+          $installer = Join-Path $env:RUNNER_TEMP "scoop-install.ps1"
+          Invoke-WebRequest -Uri "https://raw.githubusercontent.com/ScoopInstaller/Install/e983215f03f87e63e341337fe106fb5fc9c35bd1/install.ps1" -OutFile $installer
+          & $installer -ScoopDir $env:SCOOP -RunAsAdmin
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $root = Join-Path $env:SCOOP "apps/scoop/current"
+          git -C $root rev-parse HEAD
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $scoop = Join-Path $root "bin/scoop.ps1"
+          & $scoop install (Resolve-Path candidate/diypets.json).Path
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $app = Join-Path $env:SCOOP "apps/diypets/current"
+          foreach ($exe in @("diypets.exe", "diypets-settings.exe", "diypets-creator.exe")) {
+            if (!(Test-Path (Join-Path $app $exe))) { throw "Missing $exe" }
+          }
+          foreach ($exe in @("diypets.exe", "diypets-settings.exe")) {
+            $process = Start-Process -FilePath (Join-Path $app $exe) -ArgumentList "--check-builtins" -PassThru -NoNewWindow
+            if (!$process.WaitForExit(60000)) { $process.Kill(); $process.WaitForExit(); throw "Timed out: $exe" }
+            if ($process.ExitCode -ne 0) { throw "$exe exited with $($process.ExitCode)" }
+            Write-Host "$exe smoke test completed with exit 0"
+          }
+          $version = (Get-Content candidate/diypets.json -Raw | ConvertFrom-Json).version
+          $installed = Join-Path $env:SCOOP "apps/diypets/$version"
+          $evidence = Join-Path $env:RUNNER_TEMP "scoop-desktop"
+          New-Item -ItemType Directory -Force -Path $evidence | Out-Null
+          try {
+            & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File scripts/capture_windows_desktop.ps1 -App diypets -InstallDir $installed -OutputDir $evidence
+            if ($LASTEXITCODE -ne 0) { throw "Installed Scoop GUI verification failed: $LASTEXITCODE" }
+          } finally {
+            & $scoop uninstall diypets
+            if ($LASTEXITCODE -ne 0 -or (Test-Path (Join-Path $app "diypets.exe"))) { throw "Uninstall failed" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scoop-installed-desktop
+          path: ${{ runner.temp }}/scoop-desktop
+          if-no-files-found: warn
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-scoop-manifest
+          path: candidate/diypets.json
+          if-no-files-found: error
+  propose:
+    needs: verify
+    if: github.repository == 'smresponsibilities/diypets-bucket' && github.ref == 'refs/heads/main' && vars.SCOOP_AUTO_PROPOSE == 'true' && (github.event_name == 'schedule' || github.event_name == 'repository_dispatch' || (github.event_name == 'workflow_dispatch' && inputs.promote))
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: verified-scoop-manifest
+          path: candidate
+      - name: Propose verified manifest without automatic merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(jq -er .version candidate/diypets.json)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          current=$(jq -er .version bucket/diypets.json)
+          python3 -c 'import sys; assert tuple(map(int,sys.argv[1].split("."))) <= tuple(map(int,sys.argv[2].split(".")))' "$current" "$version"
+          if [[ "$current" == "$version" ]]; then
+            cmp bucket/diypets.json candidate/diypets.json
+            exit 0
+          fi
+          branch="automation/diypets-$version"
+          if [[ "$(gh pr list --state all --head "$branch" --json number --jq length)" != 0 ]]; then exit 0; fi
+          gh auth setup-git
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          if git ls-remote --exit-code --heads origin "refs/heads/$branch" >/dev/null; then
+            git fetch origin "refs/heads/$branch:refs/remotes/origin/$branch"
+            git show "origin/$branch:bucket/diypets.json" | cmp - candidate/diypets.json
+            test "$(git diff --name-only "HEAD...origin/$branch")" = bucket/diypets.json
+          else
+            git switch -c "$branch"
+            cp candidate/diypets.json bucket/diypets.json
+            git add bucket/diypets.json
+            git commit -m "diypets $version"
+            git push origin "HEAD:refs/heads/$branch"
+          fi
+          gh pr create --base main --head "$branch" --title "diypets $version" --body "Verified checksum, actual Scoop installation, smoke tests and uninstall in run $GITHUB_RUN_ID."
