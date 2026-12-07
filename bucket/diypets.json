@@ -1,1 +1,31 @@
-{     "version": "0.4.2",     "description": "Lightweight (~7.8 MB RAM) cross-platform desktop mascot engine in Rust with Multi-Pet Herd Mode, 2D/SVG Studio, and MCP server.",     "homepage": "https://shivammahajan.com/diypets/",     "license": "MIT|Apache-2.0",     "architecture": {         "64bit": {             "url": "https://github.com/smresponsibilities/diypets/releases/download/v0.4.2/diypets-x86_64-pc-windows-msvc.zip",             "hash": "23ee5af95f21523be34964d5229bd5c48298a3372b5d7cce6bf227024d0eaadd"         }     },     "bin": [         "diypets-creator.exe",         "diypets-settings.exe",         "diypets.exe"     ],     "checkver": {         "github": "https://github.com/smresponsibilities/diypets"     },     "autoupdate": {         "architecture": {             "64bit": {                 "url": "https://github.com/smresponsibilities/diypets/releases/download/v$version/diypets-x86_64-pc-windows-msvc.zip"             }         }     } }
+{
+    "version": "0.4.2",
+    "description": "Lightweight (~7.8 MB RAM) cross-platform desktop mascot engine in Rust with Multi-Pet Herd Mode, 2D/SVG Studio, and MCP server.",
+    "homepage": "https://shivammahajan.com/diypets/",
+    "license": "MIT|Apache-2.0",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/smresponsibilities/diypets/releases/download/v0.4.2/diypets-x86_64-pc-windows-msvc.zip",
+            "hash": "23ee5af95f21523be34964d5229bd5c48298a3372b5d7cce6bf227024d0eaadd"
+        }
+    },
+    "bin": [
+        "diypets-creator.exe",
+        "diypets-settings.exe",
+        "diypets.exe"
+    ],
+    "checkver": {
+        "github": "https://github.com/smresponsibilities/diypets"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/smresponsibilities/diypets/releases/download/v$version/diypets-x86_64-pc-windows-msvc.zip"
+            }
+        }
+    },
+    "suggest": {
+        "Microsoft Visual C++ v14 Redistributable": "extras/vcredist2022"
+    },
+    "notes": "DIYPets requires the current Microsoft Visual C++ v14 x64 Redistributable. Install it from Microsoft or via extras/vcredist2022 before launching if it is missing."
+}
